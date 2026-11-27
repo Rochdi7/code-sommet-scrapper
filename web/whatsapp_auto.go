@@ -937,3 +937,20 @@ func (s *Server) whatsappAutoDeleteCampaign(w http.ResponseWriter, r *http.Reque
 	autoState.save(out)
 	renderJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
+
+// desktopSentPhones returns every phone successfully messaged by the Desktop
+// auto-sender across all stored campaigns.
+func desktopSentPhones() []string {
+	autoState.mu.Lock()
+	list := autoState.load()
+	autoState.mu.Unlock()
+	var out []string
+	for _, c := range list {
+		for _, m := range c.Messages {
+			if m.Status == "sent" {
+				out = append(out, cleanPhoneForURI(m.Phone))
+			}
+		}
+	}
+	return out
+}

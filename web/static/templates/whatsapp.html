@@ -462,6 +462,7 @@
             margin-left: 4px;
         }
     </style>
+    <script src="/static/js/outreach.js"></script>
 </head>
 <body>
     <div class="app-layout">
@@ -790,6 +791,24 @@
                         </div>
                     </div>
 
+
+                    <!-- Anti-ban: template rotation + wording variation + batch breaks -->
+                    <div style="display: flex; gap: 16px; align-items: center; margin-bottom: 16px; padding: 12px 16px; background: var(--color-background); border-radius: 6px; border: 1px solid var(--color-border); flex-wrap: wrap;">
+                        <div style="font-size: 13px; font-weight: 600; color: var(--color-text); white-space: nowrap;">Anti-ban:</div>
+                        <label style="font-size: 12px; display: flex; gap: 6px; align-items: center; cursor: pointer;"><input type="checkbox" id="rotate-enable" checked onchange="document.getElementById('rotate-pool').style.display = this.checked ? 'flex' : 'none'"> Rotate templates</label>
+                        <label style="font-size: 12px; display: flex; gap: 6px; align-items: center; cursor: pointer;"><input type="checkbox" id="vary-enable" checked> Vary wording (greeting / closing / spintax)</label>
+                        <div style="display: flex; align-items: center; gap: 6px; font-size: 12px;">Pause every <input type="number" id="batch-size" value="10" min="3" max="50" style="width: 60px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 4px; font-size: 13px;"> msgs for <input type="number" id="batch-pause" value="5" min="1" max="60" style="width: 60px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 4px; font-size: 13px;"> min</div>
+                        <div id="rotate-pool" style="display: flex; flex-wrap: wrap; gap: 4px 12px; width: 100%; font-size: 12px;"></div>
+                        <div style="font-size: 11px; color: var(--color-text-light); width: 100%;">Each message uses the next template in the checked pool (no-website leads never get a "redesign" pitch and vice versa). Write <code>{Bonjour|Salut}</code> in a message for your own variations.</div>
+                    </div>
+
+                    <!-- Linked email campaign -->
+                    <div style="display: flex; gap: 16px; align-items: center; margin-bottom: 16px; padding: 12px 16px; background: var(--color-background); border-radius: 6px; border: 1px solid var(--color-border); flex-wrap: wrap;">
+                        <label style="font-size: 13px; font-weight: 600; display: flex; gap: 8px; align-items: center; cursor: pointer;"><input type="checkbox" id="email-also" checked> Also launch an email campaign</label>
+                        <div style="display: flex; align-items: center; gap: 6px; font-size: 12px;">Email delay <input type="number" id="email-delay-min" value="60" min="30" max="600" style="width: 60px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 4px; font-size: 13px;"> - <input type="number" id="email-delay-max" value="180" min="45" max="900" style="width: 60px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 4px; font-size: 13px;"> sec</div>
+                        <div style="font-size: 11px; color: var(--color-text-light); flex: 1;">Runs in parallel via the email bridge, only for leads with a valid email that were never emailed before.</div>
+                    </div>
+
                     <!-- PDF Attachment (Desktop mode only) -->
                     <div id="attach-row" style="display: flex; gap: 16px; align-items: flex-start; margin-bottom: 16px; padding: 12px 16px; background: var(--color-background); border-radius: 6px; border: 1px solid var(--color-border); flex-wrap: wrap;">
                         <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--color-text); cursor: pointer; white-space: nowrap;">
@@ -928,7 +947,7 @@
 
     <script>
     // === WhatsApp Bridge URL (Node.js sidecar) ===
-    var WA_BRIDGE = 'http://localhost:3001';
+    var WA_BRIDGE = '/wa-bridge'; // proxied by the Go server (works on VPS)
 
     // === Message Templates ===
     const TEMPLATES = {
@@ -1194,7 +1213,36 @@ codesommet.com | +212 632 582 096`,
         }
         loadJobs();
         loadCampaigns();
+        renderRotatePool();
     });
+
+    // === Template rotation pool ===
+    const ROTATE_DEFAULT = ['nosite-fr', 'redesign-fr', 'social-fr', 'ecommerce-fr'];
+    function renderRotatePool() {
+        const box = document.getElementById('rotate-pool');
+        if (!box) return;
+        const tmp = document.createElement('select');
+        tmp.innerHTML = TEMPLATE_OPTIONS_HTML;
+        box.innerHTML = Array.from(tmp.options).filter(o => o.value !== 'custom').map(o =>
+            '<label style="display:flex;gap:4px;align-items:center;cursor:pointer;"><input type="checkbox" class="rotate-tpl" value="' + o.value + '"' +
+            (ROTATE_DEFAULT.includes(o.value) ? ' checked' : '') + '> ' + escapeHtml(o.textContent) + '</label>').join('');
+    }
+    function rotationPool() {
+        if (!document.getElementById('rotate-enable').checked) return [];
+        return Array.from(document.querySelectorAll('.rotate-tpl:checked')).map(c => c.value);
+    }
+    // Keep the pitch coherent: no "redesign" for leads without a site, no "no site" for leads with one.
+    function poolForRecipient(pool, r) {
+        const hasSite = !!(r.website && r.website.trim() && r.website.trim() !== '--');
+        const ok = pool.filter(k => hasSite ? !k.startsWith('nosite-') : !k.startsWith('redesign-'));
+        return ok.length ? ok : pool;
+    }
+    function nextFromPool(rotators, pool, r) {
+        const sub = poolForRecipient(pool, r);
+        const rk = sub.join(',');
+        rotators[rk] = rotators[rk] || Outreach.makeRotator(sub);
+        return rotators[rk]();
+    }
 
     // === Mode Switching ===
     function switchMode(mode) {
@@ -1428,9 +1476,69 @@ codesommet.com | +212 632 582 096`,
                     sel.appendChild(opt);
                 });
             }
+            Outreach.enhanceJobSelect(sel);
         } catch (e) {
             console.error('Could not load jobs:', e);
         }
+    }
+
+    // === Linked email campaign (launched together with the WhatsApp one) ===
+    async function launchLinkedEmailCampaign(list) {
+        const EMAIL_BRIDGE = '/email-bridge';
+        try {
+            const st = await (await fetch(EMAIL_BRIDGE + '/status')).json();
+            if (!st.configured) { alert('WhatsApp campaign started.\nEmail campaign NOT started: SMTP is not configured (Email page > SMTP Settings).'); return; }
+        } catch (e) { alert('WhatsApp campaign started.\nEmail campaign NOT started: email bridge unreachable.'); return; }
+
+        let already = new Set();
+        try { already = new Set(((await (await fetch(EMAIL_BRIDGE + '/sent-emails')).json()).emails || []).map(e => e.toLowerCase())); } catch (e) {}
+
+        const ET = Outreach.EMAIL_TEMPLATES;
+        const pool = rotationPool().filter(k => ET[k]);
+        const vary = document.getElementById('vary-enable').checked;
+        const rotators = {};
+        const seen = new Set();
+        const messages = [];
+        list.forEach(r => {
+            const email = Outreach.firstValidEmail(r.email);
+            if (!email) return;
+            const k = email.toLowerCase();
+            if (seen.has(k) || already.has(k)) return;
+            seen.add(k);
+            let key = (r.template && ET[r.template] && r.template !== 'custom') ? r.template : detectTemplate(r);
+            if (pool.length) key = nextFromPool(rotators, pool, r);
+            const t = ET[key] || ET['nosite-fr'];
+            const fill = (x) => x.replace(/\{\{business_name\}\}/g, r.business || 'Madame, Monsieur');
+            messages.push({
+                to: email, business: r.business || '', template: key,
+                subject: Outreach.spin(fill(t.subject)),
+                body: vary ? Outreach.varyMessage(fill(t.body)) : Outreach.spin(fill(t.body)),
+            });
+        });
+        if (!messages.length) { showToast('No new leads with email - email campaign skipped'); return; }
+
+        const dMin = Math.max(30, parseInt(document.getElementById('email-delay-min').value) || 60);
+        const dMax = Math.max(dMin + 15, parseInt(document.getElementById('email-delay-max').value) || 180);
+        const name = (document.getElementById('campaign-name').value || ('WhatsApp ' + new Date().toLocaleDateString())) + ' (email)';
+        try {
+            const resp = await fetch(EMAIL_BRIDGE + '/campaigns', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name, messages, delayMin: dMin, delayMax: dMax })
+            });
+            if (!resp.ok) {
+                const e = await resp.json().catch(() => ({}));
+                alert('WhatsApp campaign started.\nEmail campaign NOT started: ' + (e.error || resp.status));
+                return;
+            }
+            showToast('Email campaign started for ' + messages.length + ' leads with email');
+        } catch (e) { alert('Email campaign failed to start: ' + e.message); }
+    }
+    function showToast(msg) {
+        const t = document.createElement('div');
+        t.textContent = msg;
+        t.style.cssText = 'position:fixed;bottom:20px;right:20px;background:#16a34a;color:#fff;padding:10px 16px;border-radius:6px;z-index:9999;font-size:13px;box-shadow:0 4px 12px rgba(0,0,0,.15)';
+        document.body.appendChild(t);
+        setTimeout(() => t.remove(), 5000);
     }
 
     // === Import from Job ===
@@ -1797,15 +1905,23 @@ codesommet.com | +212 632 582 096`,
             return;
         }
 
+        const pool = rotationPool();
+        const vary = document.getElementById('vary-enable').checked;
+        const rotators = {};
         const messages = sendable.map(r => {
-            // Use per-row template if available, otherwise use global template
-            const tmpl = (r.template && TEMPLATES[r.template]) ? TEMPLATES[r.template] : messageTemplate;
-            return {
-                phone: r.phone,
-                business: r.business || '',
-                message: r.message || fillMessage(tmpl, r)
-            };
+            let key = r.template;
+            if (pool.length && !r.message) {
+                key = nextFromPool(rotators, pool, r);
+                r.template = key;
+            }
+            // Use per-row / rotated template if available, otherwise use global template
+            const tmpl = (key && TEMPLATES[key]) ? TEMPLATES[key] : messageTemplate;
+            let text = r.message || fillMessage(tmpl, r);
+            if (vary) text = Outreach.varyMessage(text);
+            return { phone: r.phone, business: r.business || '', message: text };
         });
+        const batchSize = Math.max(3, parseInt(document.getElementById('batch-size').value) || 10);
+        const batchPauseMin = Math.max(1, parseInt(document.getElementById('batch-pause').value) || 5);
 
         isSending = true;
         isPaused = false;
@@ -1834,7 +1950,7 @@ codesommet.com | +212 632 582 096`,
                 : (WA_BRIDGE + '/bulk-send');
             const body = (currentMode === 'desktop')
                 ? { messages, delayMin: sendDelayMin, delayMax: sendDelayMax, launchWait: 7, name: document.getElementById('campaign-name').value || undefined, attachmentPath: attachmentPath || undefined }
-                : { messages, delayMin: sendDelayMin, delayMax: sendDelayMax, campaignName: document.getElementById('campaign-name').value || undefined };
+                : { messages, delayMin: sendDelayMin, delayMax: sendDelayMax, batchSize, batchPauseMin, campaignName: document.getElementById('campaign-name').value || undefined };
 
             const resp = await fetch(endpoint, {
                 method: 'POST',
@@ -1850,6 +1966,9 @@ codesommet.com | +212 632 582 096`,
             }
             // Start polling for status
             startStatusPolling();
+            if (document.getElementById('email-also').checked) {
+                launchLinkedEmailCampaign(recipients);
+            }
         } catch (e) {
             alert('Error starting campaign: ' + e.message);
             isSending = false;

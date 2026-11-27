@@ -56,6 +56,20 @@ function incrementDailySend() {
 
 // Safe delay constants
 const SAFE_MIN_DELAY = 30;
+// After this many messages, take a longer pause (minutes).
+const DEFAULT_BATCH_SIZE = 10;
+const DEFAULT_BATCH_PAUSE_MIN = 5;
+
+// Shows "typing…" for a time proportional to the message length (2–8s), like a human.
+async function simulateTyping(chatId, text) {
+  try {
+    const chat = await client.getChatById(chatId);
+    await chat.sendStateTyping();
+    const ms = Math.min(8000, 2000 + (text || "").length * 15) + Math.floor(Math.random() * 1500);
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    await chat.clearState();
+  } catch (_) { /* typing indicator is best-effort */ }
+}
 
 // ---------------------------------------------------------------------------
 // Campaign persistence
@@ -236,7 +250,7 @@ app.post("/send", async (req, res) => {
 
 // ---- POST /bulk-send ------------------------------------------------------
 app.post("/bulk-send", (req, res) => {
-  const { messages, delayMin, delayMax, action, campaignName } = req.body || {};
+  const { messages, delayMin, delayMax, action, campaignName, batchSize, batchPauseMin } = req.body || {};
 
   // Handle pause/resume actions
   if (action === 'pause') {
@@ -298,6 +312,8 @@ app.post("/bulk-send", (req, res) => {
     messages: mappedMessages,
     delayMin: minDelay,
     delayMax: maxDelay,
+    batchSize: Number(batchSize) || DEFAULT_BATCH_SIZE,
+    batchPauseMin: Number(batchPauseMin) || DEFAULT_BATCH_PAUSE_MIN,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   });
@@ -305,14 +321,15 @@ app.post("/bulk-send", (req, res) => {
 
   console.log(`[wa-bridge] Campaign ${campaignId} started — ${messages.length} messages, delay: ${minDelay}-${maxDelay}s`);
 
-  runBulkSend(minDelay, maxDelay);
+  runBulkSend(minDelay, maxDelay, Number(batchSize) || DEFAULT_BATCH_SIZE, Number(batchPauseMin) || DEFAULT_BATCH_PAUSE_MIN);
 
   res.json({ started: true, total: messages.length, campaignId });
 });
 
 // Shared send loop used by both new campaigns and resume
-function runBulkSend(minDelay, maxDelay) {
+function runBulkSend(minDelay, maxDelay, batchSize = DEFAULT_BATCH_SIZE, batchPauseMin = DEFAULT_BATCH_PAUSE_MIN) {
   (async () => {
+    let sentThisRun = 0;
     for (let i = 0; i < bulk.messages.length; i++) {
       const entry = bulk.messages[i];
 
@@ -343,7 +360,9 @@ function runBulkSend(minDelay, maxDelay) {
       try {
         const chatId = entry.phone + "@c.us";
         const text = entry.message || `Hello${entry.business ? " " + entry.business : ""}!`;
+        await simulateTyping(chatId, text);
         await client.sendMessage(chatId, text);
+        sentThisRun++;
         entry.status = "sent";
         entry.sentAt = new Date().toISOString();
         bulk.sent++;
@@ -362,10 +381,19 @@ function runBulkSend(minDelay, maxDelay) {
       // Delay before next message
       const pendingLeft = bulk.messages.filter(m => m.status === "pending").length;
       if (pendingLeft > 0 && !bulk.aborted) {
-        const delaySec = Math.floor(Math.random() * (maxDelay - minDelay + 1)) + minDelay;
+        let delaySec = Math.floor(Math.random() * (maxDelay - minDelay + 1)) + minDelay;
+        // Longer "coffee break" after every batch so the pace never looks robotic.
+        if (batchSize > 0 && sentThisRun > 0 && sentThisRun % batchSize === 0) {
+          const extra = Math.round(batchPauseMin * 60 * (1 + Math.random() * 0.5));
+          console.log(`[wa-bridge] Batch of ${batchSize} done — extra pause ${extra}s`);
+          delaySec += extra;
+        }
         bulk.nextSendAt = Date.now() + delaySec * 1000;
         console.log(`[wa-bridge] Waiting ${delaySec}s before next message...`);
-        await new Promise((resolve) => setTimeout(resolve, delaySec * 1000));
+        // Sleep in ticks so Stop reacts quickly instead of after the full delay.
+        while (Date.now() < bulk.nextSendAt && !bulk.aborted) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
         bulk.nextSendAt = null;
       }
     }
@@ -435,7 +463,7 @@ app.post("/campaign-resume", (req, res) => {
 
   console.log(`[wa-bridge] Resuming campaign ${campaignId} — ${pendingMessages.length} remaining, delay: ${minDelay}-${maxDelay}s`);
 
-  runBulkSend(minDelay, maxDelay);
+  runBulkSend(minDelay, maxDelay, campaign.batchSize || DEFAULT_BATCH_SIZE, campaign.batchPauseMin || DEFAULT_BATCH_PAUSE_MIN);
 
   res.json({ resumed: true, remaining: pendingMessages.length, campaignId });
 });
@@ -510,6 +538,16 @@ app.post("/bulk-stop", (_req, res) => {
   bulk.aborted = true;
   // State will be saved when the loop detects abort
   res.json({ stopped: true });
+});
+
+// ---- GET /sent-phones ----------------------------------------------------
+// Every phone successfully messaged across all campaigns (for "already sent" stats).
+app.get("/sent-phones", (_req, res) => {
+  const set = new Set();
+  loadCampaigns().forEach(c => (c.messages || []).forEach(m => {
+    if (m.status === "sent" && m.phone) set.add(m.phone);
+  }));
+  res.json({ phones: Array.from(set) });
 });
 
 // ---- GET /daily-count -----------------------------------------------------

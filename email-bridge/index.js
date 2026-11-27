@@ -77,16 +77,38 @@ async function enforceRateLimit() {
   }
 }
 
-async function sendOneEmail({ to, subject, body, html }) {
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// Minimal, personal-looking HTML twin of the plain text. Spam filters score
+// text-only or image-heavy mails worse than a light multipart/alternative.
+function textToHtml(text) {
+  const paras = String(text).split(/\n{2,}/).map(p =>
+    `<p style="margin:0 0 14px">${escapeHtml(p).replace(/\n/g, "<br>")
+      .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>')}</p>`);
+  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#222">${paras.join("")}</div>`;
+}
+
+const UNSUB_LINE = "\n\n--\nVous ne souhaitez plus recevoir nos messages ? Répondez simplement « STOP ».";
+
+async function sendOneEmail({ to, subject, body, html, transactional }) {
   if (!transporter || !smtpConfig) throw new Error("SMTP not configured");
   await enforceRateLimit();
+  const fromEmail = smtpConfig.fromEmail;
+  const domain = (fromEmail.split("@")[1] || "localhost").toLowerCase();
+  const text = (body || "") + (transactional ? "" : UNSUB_LINE);
   const mailOptions = {
-    from: smtpConfig.fromName
-      ? `"${smtpConfig.fromName}" <${smtpConfig.fromEmail}>`
-      : smtpConfig.fromEmail,
-    to, subject, text: body || "",
+    from: smtpConfig.fromName ? `"${smtpConfig.fromName}" <${fromEmail}>` : fromEmail,
+    to, subject,
+    replyTo: fromEmail,
+    text,
+    html: html || textToHtml(text),
+    // Message-ID on the sender's own domain (aligns with SPF/DKIM).
+    messageId: `<${crypto.randomBytes(12).toString("hex")}.${Date.now()}@${domain}>`,
+    // Gmail/Yahoo bulk-sender rules expect an unsubscribe option.
+    headers: transactional ? {} : { "List-Unsubscribe": `<mailto:${fromEmail}?subject=unsubscribe>` },
   };
-  if (html) mailOptions.html = html;
   const info = await transporter.sendMail(mailOptions);
   lastSendTime = Date.now();
   return info;
@@ -219,6 +241,11 @@ async function runCampaignLoop(campaign) {
     // Delay between emails (skip after last)
     if (i < campaign.messages.length - 1 && !campaign.aborted) {
       await randomDelay(minSec, maxSec);
+      // Longer pause every 10 emails: steady, low-volume pace keeps the
+      // sending domain's reputation healthy (bursts are a spam signal).
+      if (entry.status === "sent" && campaign.sent % 10 === 0) {
+        await randomDelay(180, 360);
+      }
     }
   }
 
@@ -288,6 +315,7 @@ app.post("/test", async (req, res) => {
     await sendOneEmail({
       to: testTo,
       subject: "CodeSommet Email Bridge - Test",
+      transactional: true,
       body: "This is a test email.\n\nYour SMTP configuration is working correctly.",
       html: `<div style="font-family:sans-serif;padding:20px"><h2 style="color:#2563eb">CodeSommet Email Bridge</h2><p style="color:#16a34a;font-weight:bold">SMTP working!</p></div>`,
     });

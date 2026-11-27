@@ -174,6 +174,11 @@ func New(svc *Service, addr string) (*Server, error) {
 	// Email page (UI only — API calls go to Node.js bridge at port 3002)
 	mux.HandleFunc("/email", ans.emailPage)
 
+	// Bridges are reached through this origin so a VPS only exposes one port.
+	mux.Handle("/wa-bridge/", newBridgeProxy("/wa-bridge", waBridgeURL()))
+	mux.Handle("/email-bridge/", newBridgeProxy("/email-bridge", emailBridgeURL()))
+	mux.HandleFunc("/api/v1/jobs/outreach", ans.apiJobsOutreach)
+
 	// api routes
 	mux.HandleFunc("/api/docs", ans.redocHandler)
 	mux.HandleFunc("/api/v1/jobs", func(w http.ResponseWriter, r *http.Request) {

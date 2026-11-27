@@ -12,6 +12,12 @@ services:
     environment:
       - DISPLAY=${DISPLAY:-host.docker.internal:0}
       - PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+      # The UI reaches the bridges through /wa-bridge and /email-bridge on :8080.
+      - WA_BRIDGE_URL=http://wa-bridge:3001
+      - EMAIL_BRIDGE_URL=http://email-bridge:3002
+    depends_on:
+      - wa-bridge
+      - email-bridge
     command: ["-data-folder", "/gmapsdata"]
     restart: unless-stopped
 
@@ -19,7 +25,7 @@ services:
     build: ./wa-bridge
     container_name: codesommet-wa-bridge
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
     volumes:
       - wa-auth:/app/data
     environment:
@@ -30,7 +36,7 @@ services:
     build: ./email-bridge
     container_name: codesommet-email-bridge
     ports:
-      - "3002:3002"
+      - "127.0.0.1:3002:3002"
     volumes:
       - email-config:/app/data
     environment:

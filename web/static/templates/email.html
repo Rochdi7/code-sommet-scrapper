@@ -127,6 +127,7 @@
         .tab-content { display: none; }
         .tab-content.active { display: block; }
     </style>
+    <script src="/static/js/outreach.js"></script>
 </head>
 <body>
     <div class="app-layout">
@@ -258,8 +259,8 @@
                 <div class="send-controls" style="margin-top:24px;">
                     <h3 style="margin:0 0 16px 0;font-size:16px;color:var(--color-primary);">Send Controls</h3>
                     <div style="display:flex;gap:16px;align-items:flex-end;margin-bottom:16px;flex-wrap:wrap;">
-                        <div class="form-group" style="margin-bottom:0;min-width:120px;"><label for="delay-min">Min delay (sec)</label><input type="number" id="delay-min" value="5" min="5" max="300" style="width:100%;padding:8px 12px;border:1px solid var(--color-border);border-radius:4px;font-size:14px;box-sizing:border-box;"></div>
-                        <div class="form-group" style="margin-bottom:0;min-width:120px;"><label for="delay-max">Max delay (sec)</label><input type="number" id="delay-max" value="10" min="5" max="300" style="width:100%;padding:8px 12px;border:1px solid var(--color-border);border-radius:4px;font-size:14px;box-sizing:border-box;"></div>
+                        <div class="form-group" style="margin-bottom:0;min-width:120px;"><label for="delay-min">Min delay (sec)</label><input type="number" id="delay-min" value="45" min="30" max="300" style="width:100%;padding:8px 12px;border:1px solid var(--color-border);border-radius:4px;font-size:14px;box-sizing:border-box;"></div>
+                        <div class="form-group" style="margin-bottom:0;min-width:120px;"><label for="delay-max">Max delay (sec)</label><input type="number" id="delay-max" value="120" min="30" max="300" style="width:100%;padding:8px 12px;border:1px solid var(--color-border);border-radius:4px;font-size:14px;box-sizing:border-box;"></div>
                         <div style="font-size:12px;color:var(--color-text-light);padding-bottom:4px;">Random delay to avoid spam filters. Min 5s.</div>
                     </div>
                     <div class="send-buttons">
@@ -329,27 +330,11 @@
     </div><!-- /app-layout -->
 
     <script>
-    var EMAIL_BRIDGE = 'http://localhost:3002';
+    var EMAIL_BRIDGE = '/email-bridge'; // proxied by the Go server (works on VPS)
 
     // === Email Templates ===
-    const EMAIL_TEMPLATES = {
-        'nosite-fr': { subject: 'Proposition de creation de site web professionnel pour {{"{{business_name}}"}}', body: "Bonjour {{"{{business_name}}"}},\n\nVotre entreprise n'a pas de site web ? Aujourd'hui, la majorite des clients cherchent les entreprises en ligne avant d'acheter.\n\nCodeSommet cree des sites web professionnels avec un design moderne, optimise pour Google et concus pour convertir vos visiteurs en clients.\n\nNos sites incluent : formulaires de contact, galerie produits, integration reseaux sociaux, et bien plus.\n\nSeriez-vous interesse(e) par un devis gratuit ?\n\nCordialement,\nL'equipe CodeSommet\ncodesommet.com | +212 632 582 096" },
-        'nosite-darija': { subject: 'Proposition de site web - {{"{{business_name}}"}}', body: "Salam {{"{{business_name}}"}},\n\nL'entreprise dyalkom bla site web ? Daba l'awal haja li kaytfarej clients online hiya site web dyal l'entreprise.\n\nCodeSommet kaynbni likom site web professionnel m3a design moderne w optimise l Google.\n\nWach bgheeti devis gratuit ?\n\nMerhba bikom,\nL'equipe CodeSommet\ncodesommet.com | +212 632 582 096" },
-        'nosite-en': { subject: 'Professional website proposal for {{"{{business_name}}"}}', body: "Hello {{"{{business_name}}"}},\n\nDoes your business lack a professional website? Most customers search online before making a purchase.\n\nCodeSommet builds professional websites optimized for Google, built to convert visitors into customers.\n\nWould you like a free quote?\n\nBest regards,\nCodeSommet Team\ncodesommet.com | +212 632 582 096" },
-        'redesign-fr': { subject: 'Ameliorez votre site web et votre referencement - {{"{{business_name}}"}}', body: "Bonjour {{"{{business_name}}"}},\n\nVotre site web existe deja, mais pourrait-il etre meilleur ?\n\nCodeSommet aide les entreprises a :\n- Refonte complete du design (moderne & responsif)\n- Optimisation SEO (Google ranking)\n- Amelioration de la vitesse & performance\n- Integration CRM & formulaires avances\n\nCombien d'appels telephoniques aimeriez-vous recevoir en plus chaque mois ?\n\nCordialement,\nL'equipe CodeSommet\ncodesommet.com | +212 632 582 096" },
-        'redesign-darija': { subject: 'Amelioration du site web - {{"{{business_name}}"}}', body: "Salam {{"{{business_name}}"}},\n\nSite web dyalkom kayn walakin yemken ykon best ?\n\nCodeSommet kayndir:\n- Redesign complet (modern & responsive)\n- SEO optimization (l Google ranking)\n- Performance w speed\n- CRM integration\n\nMerhba bikom,\nL'equipe CodeSommet\ncodesommet.com | +212 632 582 096" },
-        'redesign-en': { subject: 'Improve your website and SEO - {{"{{business_name}}"}}', body: "Hello {{"{{business_name}}"}},\n\nYou have a website, but could it perform better?\n\nCodeSommet helps with:\n- Complete design overhaul (modern & responsive)\n- SEO optimization (higher Google rankings)\n- Speed & performance improvements\n- CRM & advanced form integration\n\nBest regards,\nCodeSommet Team\ncodesommet.com | +212 632 582 096" },
-        'ecommerce-fr': { subject: 'Developpez vos ventes en ligne - {{"{{business_name}}"}}', body: "Bonjour {{"{{business_name}}"}},\n\nVendez-vous des produits ? CodeSommet cree des boutiques e-commerce completes.\n\nNos clients voient en moyenne +40% d'augmentation des ventes dans les 3 premiers mois.\n\nSeriez-vous interesse(e) par un devis ?\n\nCordialement,\nL'equipe CodeSommet\ncodesommet.com | +212 632 582 096" },
-        'ecommerce-darija': { subject: 'Boutique e-commerce - {{"{{business_name}}"}}', body: "Salam {{"{{business_name}}"}},\n\nKatbi3ou des produits w bgheeti tzdadou f les ventes online ?\n\nCodeSommet kayndirlkom boutique e-commerce complete. Wach bgheeti devis gratuit ?\n\nMerhba bikom,\nL'equipe CodeSommet\ncodesommet.com | +212 632 582 096" },
-        'ecommerce-en': { subject: 'Grow your online sales - {{"{{business_name}}"}}', body: "Hello {{"{{business_name}}"}},\n\nCodeSommet builds complete e-commerce stores. Our clients see +40% sales increase in 3 months.\n\nWould you like a free quote?\n\nBest regards,\nCodeSommet Team\ncodesommet.com | +212 632 582 096" },
-        'social-fr': { subject: 'Boostez votre presence sociale - {{"{{business_name}}"}}', body: "Bonjour {{"{{business_name}}"}},\n\nVotre entreprise est-elle visible sur Instagram et Facebook ?\n\nCodeSommet propose : creation de contenu, publicites ciblees et gestion de communaute.\n\nCordialement,\nL'equipe CodeSommet\ncodesommet.com | +212 632 582 096" },
-        'social-darija': { subject: 'Reseaux sociaux - {{"{{business_name}}"}}', body: "Salam {{"{{business_name}}"}},\n\nL'entreprise dyalkom bana f Instagram w Facebook ?\n\nCodeSommet kayndirlkom contenu professionnel w publicites ciblees.\n\nMerhba bikom,\nL'equipe CodeSommet\ncodesommet.com | +212 632 582 096" },
-        'social-en': { subject: 'Boost your social media - {{"{{business_name}}"}}', body: "Hello {{"{{business_name}}"}},\n\nIs your business visible on social media?\n\nCodeSommet offers content creation, targeted ads, and community management.\n\nBest regards,\nCodeSommet Team\ncodesommet.com | +212 632 582 096" },
-        'followup-fr': { subject: 'Suivi - {{"{{business_name}}"}}', body: "Bonjour {{"{{business_name}}"}},\n\nJe vous ai contacte recemment. Nous avons une offre speciale pour votre secteur.\n\nSeriez-vous disponible pour un appel de 10 minutes ?\n\nCordialement,\nL'equipe CodeSommet\ncodesommet.com | +212 632 582 096" },
-        'followup-darija': { subject: 'Suivi - {{"{{business_name}}"}}', body: "Salam {{"{{business_name}}"}},\n\nKontaktit m3akom 9bel. 3ndna offre speciale daba. Wach yemken nhedrou 10 d9ay9 ?\n\nMerhba bikom,\nL'equipe CodeSommet\ncodesommet.com | +212 632 582 096" },
-        'followup-en': { subject: 'Follow-up - {{"{{business_name}}"}}', body: "Hello {{"{{business_name}}"}},\n\nI reached out recently. We have a special offer for your sector.\n\nWould you be available for a quick 10-minute call?\n\nBest regards,\nCodeSommet Team\ncodesommet.com | +212 632 582 096" },
-        'custom': { subject: '', body: '' }
-    };
+    // Templates live in /static/js/outreach.js (shared with the WhatsApp page).
+    const EMAIL_TEMPLATES = Outreach.EMAIL_TEMPLATES;
 
     const TEMPLATE_OPTIONS_HTML =
         '<option value="nosite-fr">Pas de site - FR</option><option value="nosite-darija">Pas de site - Darija</option><option value="nosite-en">No Website - EN</option>' +
@@ -486,6 +471,7 @@
                 if (status !== 'ok') return;
                 const opt = document.createElement('option'); opt.value = id; opt.textContent = name + ' (Completed)'; sel.appendChild(opt);
             });
+            Outreach.enhanceJobSelect(sel);
         } catch (e) {}
     }
 
@@ -602,11 +588,11 @@
         const campaignName = document.getElementById('campaign-name').value.trim() || 'Campaign ' + new Date().toLocaleDateString();
         const messages = sendable.map(r => {
             const tmpl = (r.template && EMAIL_TEMPLATES[r.template]) ? EMAIL_TEMPLATES[r.template] : EMAIL_TEMPLATES['nosite-fr'];
-            return { to: r.email, business: r.business||'', subject: fillTemplate(tmpl.subject,r), body: fillTemplate(tmpl.body,r), template: r.template||'nosite-fr' };
+            return { to: r.email, business: r.business||'', subject: Outreach.spin(fillTemplate(tmpl.subject,r)), body: Outreach.varyMessage(fillTemplate(tmpl.body,r)), template: r.template||'nosite-fr' };
         });
 
-        let delayMin = Math.max(5, parseInt(document.getElementById('delay-min').value)||5);
-        let delayMax = Math.max(delayMin, parseInt(document.getElementById('delay-max').value)||10);
+        let delayMin = Math.max(30, parseInt(document.getElementById('delay-min').value)||45);
+        let delayMax = Math.max(delayMin + 15, parseInt(document.getElementById('delay-max').value)||120);
         document.getElementById('delay-info').textContent = 'Delay: '+delayMin+'-'+delayMax+'s';
 
         isSending = true; updateSendUI();

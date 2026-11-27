@@ -6,6 +6,7 @@
     <title>Leads CRM - CodeSommet</title>
     <link rel="stylesheet" href="/static/css/main.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/htmx/1.9.6/htmx.min.js"></script>
+    <script src="/static/js/outreach.js"></script>
 </head>
 <body>
     <div class="app-layout">
@@ -112,7 +113,7 @@
                 <!-- Import from Job -->
                 <div class="leads-toolbar">
                     <form class="leads-import-form" hx-post="/leads/import" hx-swap="none">
-                        <select name="job_id" required>
+                        <select name="job_id" id="leads-job-select" required>
                             <option value="">-- Import from Job --</option>
                             {{range .Jobs}}
                             <option value="{{.ID}}">{{.Name}} ({{.ID | printf "%.8s"}})</option>
@@ -253,5 +254,6 @@
             </div>
         </div>
     </div>
+<script>document.addEventListener("DOMContentLoaded", () => Outreach.enhanceJobSelect(document.getElementById("leads-job-select"), { width: "420px" }));</script>
 </body>
 </html>
