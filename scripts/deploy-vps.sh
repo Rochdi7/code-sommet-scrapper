@@ -35,7 +35,9 @@ fi
 echo "==> Containers"
 cd "${APP_DIR}"
 mkdir -p gmapsdata
-echo "APP_PORT=${APP_PORT}" > .env
+touch .env
+sed -i '/^APP_PORT=/d' .env && echo "APP_PORT=${APP_PORT}" >> .env
+[ -n "${ALERT_EMAIL:-}" ] && { sed -i '/^ALERT_EMAIL=/d' .env; echo "ALERT_EMAIL=${ALERT_EMAIL}" >> .env; }
 docker compose up -d --build
 for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:${APP_PORT} && break; sleep 3; done
 curl -fsS -o /dev/null http://127.0.0.1:${APP_PORT} || { echo "app did not start"; docker compose logs --tail 50 scraper; exit 1; }
