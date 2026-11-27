@@ -4,7 +4,7 @@ services:
     image: gmaps-scraper-custom
     container_name: codesommet-scraper
     ports:
-      - "8080:8080"
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
     shm_size: "2gb"
     volumes:
       - ./gmapsdata:/gmapsdata

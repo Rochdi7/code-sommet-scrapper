@@ -14,6 +14,7 @@ APP_PASS="${APP_PASS:?set APP_PASS (password for the web UI)}"
 REPO="${REPO:?set REPO (git clone URL)}"
 BRANCH="${BRANCH:-main}"
 APP_DIR="${APP_DIR:-/var/www/scrape}"
+APP_PORT="${APP_PORT:-8090}" # host port (127.0.0.1 only); 8080 is often taken
 SITE="/etc/nginx/sites-available/${DOMAIN}"
 
 echo "==> Packages"
@@ -34,9 +35,10 @@ fi
 echo "==> Containers"
 cd "${APP_DIR}"
 mkdir -p gmapsdata
+echo "APP_PORT=${APP_PORT}" > .env
 docker compose up -d --build
-for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:8080 && break; sleep 3; done
-curl -fsS -o /dev/null http://127.0.0.1:8080 || { echo "app did not start"; docker compose logs --tail 50 scraper; exit 1; }
+for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:${APP_PORT} && break; sleep 3; done
+curl -fsS -o /dev/null http://127.0.0.1:${APP_PORT} || { echo "app did not start"; docker compose logs --tail 50 scraper; exit 1; }
 
 echo "==> Login (the app itself has no authentication)"
 printf '%s:%s
@@ -57,7 +59,7 @@ server {
     auth_basic_user_file /etc/nginx/.htpasswd-scrape;
 
     location / {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://127.0.0.1:${APP_PORT};
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;

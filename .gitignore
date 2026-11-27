@@ -8,3 +8,6 @@ webdata/
 examples/examples-api/map-outputs
 examples/examples-api/**/__pycache__/
 examples/examples-api/**/*.py[cod]
+
+# local dev builds
+gmaps-dev.exe
