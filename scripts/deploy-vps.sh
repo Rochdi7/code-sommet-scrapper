@@ -8,7 +8,7 @@
 set -euo pipefail
 
 DOMAIN="${DOMAIN:-leads.hssabek.com}"
-EMAIL="${EMAIL:?set EMAIL for LetsEncrypt notices}"
+EMAIL="${EMAIL:-}" # optional: LetsEncrypt expiry notices
 APP_USER="${APP_USER:?set APP_USER (login for the web UI)}"
 APP_PASS="${APP_PASS:?set APP_PASS (password for the web UI)}"
 REPO="${REPO:?set REPO (git clone URL)}"
@@ -76,10 +76,11 @@ systemctl reload nginx
 
 echo "==> HTTPS"
 if getent ahostsv4 "${DOMAIN}" | grep -q "$(curl -fsS4 https://api.ipify.org)"; then
-  certbot --nginx -d "${DOMAIN}" --non-interactive --agree-tos -m "${EMAIL}" --redirect
+  if [ -n "${EMAIL}" ]; then CB_MAIL=(-m "${EMAIL}"); else CB_MAIL=(--register-unsafely-without-email); fi
+  certbot --nginx -d "${DOMAIN}" --non-interactive --agree-tos "${CB_MAIL[@]}" --redirect
 else
   echo "!! ${DOMAIN} does not resolve to this server yet - add the DNS A record, then run:"
-  echo "   certbot --nginx -d ${DOMAIN} --agree-tos -m ${EMAIL} --redirect"
+  echo "   certbot --nginx -d ${DOMAIN} --agree-tos --register-unsafely-without-email --redirect"
 fi
 
 if command -v ufw >/dev/null && ufw status | grep -q active; then

@@ -1,29 +1,26 @@
 # Build stage for Playwright dependencies (driver + chromium baked into the image)
-FROM ubuntu:20.04 AS playwright-deps
+#
+# Microsoft no longer hosts the playwright-go driver zips (playwright.azureedge.net
+# and cdn.playwright.dev both 404). A driver is only `node` + the playwright-core
+# npm package, so we assemble it from npm instead. The version MUST match go.mod:
+# playwright-go v0.5700.1 => driver 1.57.0 (it checks `cli.js --version`).
+FROM ubuntu:22.04 AS playwright-deps
+ARG PLAYWRIGHT_VERSION=1.57.0
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
-# Optional override for the Playwright driver download host. The playwright-go
-# client's default mirrors (playwright.azureedge.net) can be unreachable; pass
-#   --build-arg PLAYWRIGHT_DOWNLOAD_HOST=<mirror>
-# to point the build at a working mirror without editing this file. Empty by
-# default so the pinned client uses its own resolution.
-ARG PLAYWRIGHT_DOWNLOAD_HOST=""
-ENV PLAYWRIGHT_DOWNLOAD_HOST=${PLAYWRIGHT_DOWNLOAD_HOST}
-RUN export PATH=$PATH:/usr/local/go/bin:/root/go/bin \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl wget \
-    && wget -q https://go.dev/dl/go1.26.2.linux-amd64.tar.gz \
-    && tar -C /usr/local -xzf go1.26.2.linux-amd64.tar.gz \
-    && rm go1.26.2.linux-amd64.tar.gz \
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
     && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
+    && DRIVER=/root/.cache/ms-playwright-go/${PLAYWRIGHT_VERSION} \
+    && mkdir -p "$DRIVER" /opt/browsers \
+    && cd "$DRIVER" \
+    && curl -fsSL "https://registry.npmjs.org/playwright-core/-/playwright-core-${PLAYWRIGHT_VERSION}.tgz" | tar -xz \
+    && cp "$(command -v node)" "$DRIVER/node" \
+    && "$DRIVER/node" "$DRIVER/package/cli.js" --version | grep -q "${PLAYWRIGHT_VERSION}" \
+    && "$DRIVER/node" "$DRIVER/package/cli.js" install chromium \
     && apt-get clean \
-    && rm -rf /var/lib/apt/lists/* \
-    # Pin the CLI to the SAME version the Go client requires (go.mod: v0.5700.1
-    # => Playwright driver 1.57.0). Never use @latest: it drifts from go.mod and
-    # produces a driver the compiled binary cannot use.
-    && go install github.com/playwright-community/playwright-go/cmd/playwright@v0.5700.1 \
-    && mkdir -p /opt/browsers \
-    && playwright install chromium --with-deps
+    && rm -rf /var/lib/apt/lists/*
 
 # Build stage
 FROM golang:1.26.2-trixie AS builder
@@ -45,6 +42,7 @@ ENV PLAYWRIGHT_DRIVER_PATH=/opt/ms-playwright-go/1.57.0
 # Install runtime dependencies for Chromium
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
+    libstdc++6 \
     libnss3 \
     libnspr4 \
     libatk1.0-0 \
