@@ -327,11 +327,11 @@ app.post("/test", async (req, res) => {
 
 // ---- POST /send (single) -------------------------------------------------
 app.post("/send", async (req, res) => {
-  const { to, subject, body, html } = req.body || {};
+  const { to, subject, body, html, transactional } = req.body || {};
   if (!to || !subject) return res.status(400).json({ error: "to and subject required" });
   if (!transporter || !smtpConfig) return res.status(503).json({ error: "SMTP not configured" });
   try {
-    const info = await sendOneEmail({ to, subject, body, html });
+    const info = await sendOneEmail({ to, subject, body, html, transactional: !!transactional });
     res.json({ sent: true, messageId: info.messageId, to });
   } catch (err) {
     res.status(500).json({ error: err.message });

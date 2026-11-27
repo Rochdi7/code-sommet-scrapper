@@ -30,6 +30,9 @@ services:
       - wa-auth:/app/data
     environment:
       - PORT=3001
+      - EMAIL_BRIDGE_URL=http://email-bridge:3002
+      # Where to email "WhatsApp disconnected" alerts (set in .env).
+      - ALERT_EMAIL=${ALERT_EMAIL:-}
     restart: unless-stopped
 
   email-bridge:

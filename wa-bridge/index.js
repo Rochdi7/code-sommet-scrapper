@@ -3,13 +3,18 @@ const cors = require("cors");
 const QRCode = require("qrcode");
 const fs = require("fs");
 const path = require("path");
-const { Client } = require("whatsapp-web.js");
+const { Client, LocalAuth } = require("whatsapp-web.js");
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
 const PORT = process.env.PORT || 3001;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const CAMPAIGNS_FILE = path.join(DATA_DIR, "campaigns.json");
+// Disconnect alerts: emailed through the email bridge.
+const ALERT_EMAIL = process.env.ALERT_EMAIL || "";
+const EMAIL_BRIDGE_URL = (process.env.EMAIL_BRIDGE_URL || "http://email-bridge:3002").replace(/\/$/, "");
+const WAS_CONNECTED_FILE = path.join(DATA_DIR, "was-connected");
+const ALERT_AFTER_MS = 5 * 60 * 1000; // offline this long before alerting
 
 // Ensure data dir exists
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -132,9 +137,69 @@ function cleanPhone(raw) {
 // WhatsApp connection using whatsapp-web.js
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Disconnect alerting
+// ---------------------------------------------------------------------------
+let offlineSince = Date.now();
+let alertSent = false;
+
+async function sendAlert(subject, body) {
+  if (!ALERT_EMAIL) return;
+  try {
+    const resp = await fetch(EMAIL_BRIDGE_URL + "/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ to: ALERT_EMAIL, subject, body, transactional: true }),
+    });
+    console.log(`[wa-bridge] Alert "${subject}" -> ${ALERT_EMAIL}: HTTP ${resp.status}`);
+  } catch (err) {
+    console.error("[wa-bridge] Alert email failed:", err.message);
+  }
+}
+
+function markOffline(reason) {
+  if (connected) offlineSince = Date.now();
+  connected = false;
+  console.log(`[wa-bridge] Offline (${reason})`);
+}
+
+// Every minute: if WhatsApp was linked before and has been offline for
+// ALERT_AFTER_MS, email once. Covers logouts, bans, crashes and restarts.
+setInterval(() => {
+  if (connected || alertSent || !fs.existsSync(WAS_CONNECTED_FILE)) return;
+  if (Date.now() - offlineSince < ALERT_AFTER_MS) return;
+  alertSent = true;
+  const running = bulk.running
+    ? `\nA campaign was running: ${bulk.sent}/${bulk.total} sent. It is paused until WhatsApp is back.`
+    : "";
+  sendAlert(
+    "⚠️ WhatsApp disconnected - CodeSommet Lead Scraper",
+    `Your WhatsApp has been disconnected from the lead scraper for more than ${ALERT_AFTER_MS / 60000} minutes.${running}\n\n` +
+    "To reconnect: open https://leads.hssabek.com/whatsapp, choose Bridge mode and scan the QR code " +
+    "(WhatsApp > Linked devices > Link a device).\n\n" +
+    "If you did not log out yourself, check that your number was not restricted by WhatsApp."
+  );
+}, 60 * 1000);
+
+// Chromium leaves Singleton* lock files when a container stops abruptly; they
+// would block reopening the saved session profile on the next start.
+function clearStaleChromiumLocks(dir) {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.name.startsWith("Singleton")) {
+      try { fs.rmSync(full, { force: true }); } catch (_) {}
+    } else if (entry.isDirectory()) {
+      clearStaleChromiumLocks(full);
+    }
+  }
+}
+
 function initializeClient() {
+  clearStaleChromiumLocks(path.join(DATA_DIR, "session"));
   client = new Client({
-    session: null,
+    // Persist the login in the data volume so restarts/updates keep the session.
+    authStrategy: new LocalAuth({ dataPath: path.join(DATA_DIR, "session") }),
     puppeteer: {
       args: ["--no-sandbox", "--disable-setuid-sandbox"],
     },
@@ -154,6 +219,11 @@ function initializeClient() {
     latestQR = null;
     phoneNumber = client.info?.wid?.user || null;
     console.log(`[wa-bridge] Connected as ${phoneNumber}`);
+    fs.writeFileSync(WAS_CONNECTED_FILE, new Date().toISOString());
+    if (alertSent) {
+      sendAlert("✅ WhatsApp reconnected - CodeSommet Lead Scraper", `WhatsApp is connected again as +${phoneNumber}.`);
+    }
+    alertSent = false;
   });
 
   client.on("authenticated", () => {
@@ -162,14 +232,14 @@ function initializeClient() {
 
   client.on("auth_failure", () => {
     console.log("[wa-bridge] Authentication failed");
-    connected = false;
+    markOffline("auth_failure");
     latestQR = null;
     phoneNumber = null;
   });
 
   client.on("disconnected", (reason) => {
     console.log(`[wa-bridge] Disconnected: ${reason}`);
-    connected = false;
+    markOffline("disconnected: " + reason);
     latestQR = null;
     phoneNumber = null;
     client = null;
