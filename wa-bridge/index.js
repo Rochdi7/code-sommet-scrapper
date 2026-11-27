@@ -3,7 +3,7 @@ const cors = require("cors");
 const QRCode = require("qrcode");
 const fs = require("fs");
 const path = require("path");
-const { Client, LocalAuth } = require("whatsapp-web.js");
+const { Client, LocalAuth, MessageMedia } = require("whatsapp-web.js");
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
@@ -14,6 +14,8 @@ const CAMPAIGNS_FILE = path.join(DATA_DIR, "campaigns.json");
 const ALERT_EMAIL = process.env.ALERT_EMAIL || "";
 const EMAIL_BRIDGE_URL = (process.env.EMAIL_BRIDGE_URL || "http://email-bridge:3002").replace(/\/$/, "");
 const WAS_CONNECTED_FILE = path.join(DATA_DIR, "was-connected");
+// PDF sent with every campaign message when the campaign has attachPortfolio on.
+const PORTFOLIO_PATH = process.env.PORTFOLIO_PATH || path.join(DATA_DIR, "portfolio.pdf");
 const ALERT_AFTER_MS = 5 * 60 * 1000; // offline this long before alerting
 
 // Ensure data dir exists
@@ -261,7 +263,7 @@ app.use(express.json());
 
 // ---- GET /status ----------------------------------------------------------
 app.get("/status", (_req, res) => {
-  res.json({ connected, phone: phoneNumber });
+  res.json({ connected, phone: phoneNumber, portfolio: fs.existsSync(PORTFOLIO_PATH) });
 });
 
 // ---- GET /qr --------------------------------------------------------------
@@ -320,7 +322,7 @@ app.post("/send", async (req, res) => {
 
 // ---- POST /bulk-send ------------------------------------------------------
 app.post("/bulk-send", (req, res) => {
-  const { messages, delayMin, delayMax, action, campaignName, batchSize, batchPauseMin } = req.body || {};
+  const { messages, delayMin, delayMax, action, campaignName, batchSize, batchPauseMin, attachPortfolio } = req.body || {};
 
   // Handle pause/resume actions
   if (action === 'pause') {
@@ -368,6 +370,7 @@ app.post("/bulk-send", (req, res) => {
     messages: mappedMessages,
     nextSendAt: null,
     campaignId,
+    attachPortfolio: attachPortfolio !== false,
   };
 
   // Save campaign to disk
@@ -384,6 +387,7 @@ app.post("/bulk-send", (req, res) => {
     delayMax: maxDelay,
     batchSize: Number(batchSize) || DEFAULT_BATCH_SIZE,
     batchPauseMin: Number(batchPauseMin) || DEFAULT_BATCH_PAUSE_MIN,
+    attachPortfolio: attachPortfolio !== false,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   });
@@ -416,22 +420,40 @@ function runBulkSend(minDelay, maxDelay, batchSize = DEFAULT_BATCH_SIZE, batchPa
         // Leave remaining as "pending" (not "skipped") so they can be resumed
         break;
       }
+      // Disconnected: wait for the session to come back instead of burning
+      // through the list as "failed". The disconnect alert email covers this.
       if (!connected || !client) {
-        entry.status = "failed";
-        entry.error = "WhatsApp disconnected";
-        bulk.failed++;
-        saveCampaignState();
-        continue;
+        console.log("[wa-bridge] Campaign waiting for WhatsApp to reconnect...");
+        while ((!connected || !client) && !bulk.aborted) {
+          await new Promise((resolve) => setTimeout(resolve, 5000));
+        }
+        if (bulk.aborted) break;
       }
 
       bulk.current = entry.phone;
       entry.status = "sending";
 
       try {
-        const chatId = entry.phone + "@c.us";
+        // Skip numbers that are not on WhatsApp: messaging unknown numbers is
+        // a strong spam signal for WhatsApp's ban system.
+        const numberId = await client.getNumberId(entry.phone);
+        if (!numberId) {
+          entry.status = "skipped";
+          entry.error = "not on WhatsApp";
+          saveCampaignState();
+          console.log(`[wa-bridge] Skipped ${entry.phone}: not on WhatsApp`);
+          continue;
+        }
+        const chatId = numberId._serialized;
         const text = entry.message || `Hello${entry.business ? " " + entry.business : ""}!`;
         await simulateTyping(chatId, text);
-        await client.sendMessage(chatId, text);
+        if (bulk.attachPortfolio && fs.existsSync(PORTFOLIO_PATH)) {
+          // PDF as a document with the message as its caption (one message, not two).
+          const media = MessageMedia.fromFilePath(PORTFOLIO_PATH);
+          await client.sendMessage(chatId, media, { caption: text, sendMediaAsDocument: true });
+        } else {
+          await client.sendMessage(chatId, text);
+        }
         sentThisRun++;
         entry.status = "sent";
         entry.sentAt = new Date().toISOString();
@@ -525,6 +547,7 @@ app.post("/campaign-resume", (req, res) => {
     messages: campaign.messages,
     nextSendAt: null,
     campaignId: campaign.id,
+    attachPortfolio: campaign.attachPortfolio !== false,
   };
 
   campaign.status = "running";

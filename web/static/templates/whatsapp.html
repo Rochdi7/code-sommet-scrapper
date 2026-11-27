@@ -768,15 +768,15 @@
                         <div style="font-size: 13px; font-weight: 600; color: var(--color-text); white-space: nowrap;">Delay between messages:</div>
                         <div style="display: flex; align-items: center; gap: 6px;">
                             <label style="font-size: 12px; color: var(--color-text-light);">Min</label>
-                            <input type="number" id="delay-min" value="60" min="30" max="300" style="width: 60px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 4px; font-size: 13px;">
+                            <input type="number" id="delay-min" value="1080" min="30" max="7200" style="width: 70px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 4px; font-size: 13px;">
                             <span style="font-size: 12px; color: var(--color-text-light);">sec</span>
                         </div>
                         <div style="display: flex; align-items: center; gap: 6px;">
                             <label style="font-size: 12px; color: var(--color-text-light);">Max</label>
-                            <input type="number" id="delay-max" value="120" min="60" max="600" style="width: 60px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 4px; font-size: 13px;">
+                            <input type="number" id="delay-max" value="1320" min="60" max="7200" style="width: 70px; padding: 4px 8px; border: 1px solid var(--color-border); border-radius: 4px; font-size: 13px;">
                             <span style="font-size: 12px; color: var(--color-text-light);">sec</span>
                         </div>
-                        <div style="font-size: 11px; color: var(--color-text-light); flex: 1;">Random delay in this range to avoid spam detection</div>
+                        <div style="font-size: 11px; color: var(--color-text-light); flex: 1;">Random delay in this range (default 18-22 min, about 1 message every 20 min) to avoid spam detection</div>
                     </div>
 
                     <!-- Daily Limit -->
@@ -810,6 +810,12 @@
                     </div>
 
                     <!-- PDF Attachment (Desktop mode only) -->
+                    <!-- Portfolio PDF (Bridge mode): sent as a document with the message as caption -->
+                    <div id="portfolio-row" style="display: flex; gap: 16px; align-items: center; margin-bottom: 16px; padding: 12px 16px; background: var(--color-background); border-radius: 6px; border: 1px solid var(--color-border); flex-wrap: wrap;">
+                        <label style="font-size: 13px; font-weight: 600; display: flex; gap: 8px; align-items: center; cursor: pointer;"><input type="checkbox" id="attach-portfolio" checked> Attach CodeSommet portfolio PDF</label>
+                        <div style="font-size: 11px; color: var(--color-text-light); flex: 1;">WhatsApp: the PDF is sent as a document with your message as its caption. Emails get a link to the PDF instead of an attachment (better inbox delivery).</div>
+                    </div>
+
                     <div id="attach-row" style="display: flex; gap: 16px; align-items: flex-start; margin-bottom: 16px; padding: 12px 16px; background: var(--color-background); border-radius: 6px; border: 1px solid var(--color-border); flex-wrap: wrap;">
                         <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--color-text); cursor: pointer; white-space: nowrap;">
                             <input type="checkbox" id="attach-enable" onchange="onAttachToggle()" style="width: 16px; height: 16px; cursor: pointer;">
@@ -1183,7 +1189,9 @@ codesommet.com | +212 632 582 096`,
         currentMode = 'desktop';
         localStorage.setItem('waSendMode', 'desktop');
     } else {
-        currentMode = localStorage.getItem('waSendMode') || 'desktop';
+        // Desktop mode needs WhatsApp Desktop on this machine: only useful when running locally.
+        const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
+        currentMode = isLocal ? (localStorage.getItem('waSendMode') || 'desktop') : 'bridge';
     }
     let isConnected = false;
     let isSending = false;
@@ -1195,8 +1203,8 @@ codesommet.com | +212 632 582 096`,
     let countdownTimer = null;
     let nextMessageCountdown = 0;
     let currentTab = 'manual';
-    let sendDelayMin = 60;
-    let sendDelayMax = 120;
+    let sendDelayMin = 1080;
+    let sendDelayMax = 1320;
     let dailyLimit = 40;
     let sentToday = 0;
 
@@ -1277,6 +1285,8 @@ codesommet.com | +212 632 582 096`,
         const mainContent = document.getElementById('main-content');
         const attachRow = document.getElementById('attach-row');
         if (attachRow) attachRow.style.display = (currentMode === 'desktop') ? '' : 'none';
+        const portfolioRow = document.getElementById('portfolio-row');
+        if (portfolioRow) portfolioRow.style.display = (currentMode === 'bridge') ? '' : 'none';
 
         if (currentMode === 'desktop') {
             // Active tab styling
@@ -1863,8 +1873,8 @@ codesommet.com | +212 632 582 096`,
         }
 
         // Read delay settings
-        sendDelayMin = parseInt(document.getElementById('delay-min').value) || 60;
-        sendDelayMax = parseInt(document.getElementById('delay-max').value) || 120;
+        sendDelayMin = parseInt(document.getElementById('delay-min').value) || 1080;
+        sendDelayMax = parseInt(document.getElementById('delay-max').value) || 1320;
         // Enforce safe minimums: 30s min delay, max >= min+10
         sendDelayMin = Math.max(30, sendDelayMin);
         sendDelayMax = Math.max(sendDelayMin + 10, sendDelayMax);
@@ -1950,7 +1960,7 @@ codesommet.com | +212 632 582 096`,
                 : (WA_BRIDGE + '/bulk-send');
             const body = (currentMode === 'desktop')
                 ? { messages, delayMin: sendDelayMin, delayMax: sendDelayMax, launchWait: 7, name: document.getElementById('campaign-name').value || undefined, attachmentPath: attachmentPath || undefined }
-                : { messages, delayMin: sendDelayMin, delayMax: sendDelayMax, batchSize, batchPauseMin, campaignName: document.getElementById('campaign-name').value || undefined };
+                : { messages, delayMin: sendDelayMin, delayMax: sendDelayMax, batchSize, batchPauseMin, attachPortfolio: document.getElementById('attach-portfolio').checked, campaignName: document.getElementById('campaign-name').value || undefined };
 
             const resp = await fetch(endpoint, {
                 method: 'POST',
@@ -2314,9 +2324,9 @@ codesommet.com | +212 632 582 096`,
         const minEl = document.getElementById('resume-min-' + campaignId);
         const maxEl = document.getElementById('resume-max-' + campaignId);
         const delayMin = parseInt(minEl ? minEl.value : '') ||
-                         parseInt(document.getElementById('delay-min').value) || 60;
+                         parseInt(document.getElementById('delay-min').value) || 1080;
         const delayMax = parseInt(maxEl ? maxEl.value : '') ||
-                         parseInt(document.getElementById('delay-max').value) || 120;
+                         parseInt(document.getElementById('delay-max').value) || 1320;
 
         if (delayMax <= delayMin) {
             alert('Max delay must be greater than min delay (current: ' + delayMin + ' / ' + delayMax + ')');

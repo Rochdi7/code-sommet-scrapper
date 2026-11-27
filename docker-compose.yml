@@ -44,6 +44,8 @@ services:
       - email-config:/app/data
     environment:
       - PORT=3002
+      # Public portfolio link added to every campaign email (set in .env).
+      - PORTFOLIO_URL=${PORTFOLIO_URL:-}
     restart: unless-stopped
 
 volumes:

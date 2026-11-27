@@ -13,6 +13,8 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const CONFIG_FILE = path.join(DATA_DIR, "smtp-config.json");
 const CAMPAIGNS_DIR = path.join(DATA_DIR, "campaigns");
 const MIN_DELAY_MS = 5000;
+// Public link to the portfolio PDF, added to every campaign email.
+const PORTFOLIO_URL = process.env.PORTFOLIO_URL || "";
 
 // ---------------------------------------------------------------------------
 // State
@@ -97,7 +99,11 @@ async function sendOneEmail({ to, subject, body, html, transactional }) {
   await enforceRateLimit();
   const fromEmail = smtpConfig.fromEmail;
   const domain = (fromEmail.split("@")[1] || "localhost").toLowerCase();
-  const text = (body || "") + (transactional ? "" : UNSUB_LINE);
+  // A link (not a 10 MB attachment): big attachments on cold mail are a strong spam signal.
+  const portfolio = !transactional && PORTFOLIO_URL && !String(body || "").includes(PORTFOLIO_URL)
+    ? `\n\nDécouvrez nos réalisations (portfolio PDF) : ${PORTFOLIO_URL}`
+    : "";
+  const text = (body || "") + portfolio + (transactional ? "" : UNSUB_LINE);
   const mailOptions = {
     from: smtpConfig.fromName ? `"${smtpConfig.fromName}" <${fromEmail}>` : fromEmail,
     to, subject,
