@@ -309,14 +309,19 @@ func (w *webrunner) scrapeJob(ctx context.Context, job *web.Job) error {
 		go exitMonitor.Run(mateCtx)
 
 		// Stop the job once it has gone resultStallTimeout without writing a
-		// new result. The scraper's own inactivity exit does not catch this,
-		// because workers that keep finishing jobs (duplicate places, failed
-		// retries, empty scrolls) count as activity even when nothing new is found.
+		// new result. This catches two cases the scraper's own inactivity exit
+		// misses: workers that keep finishing jobs without finding anything new
+		// (duplicates, failed retries, empty scrolls), and a scraper that already
+		// exited on inactivity but is stuck waiting on a hung browser worker.
 		go watchResultStall(mateCtx, job.ID, outpath, resultStallTimeout, cancel)
 
-		err = mate.Start(mateCtx, seedJobs...)
+		err = startWithShutdownGrace(mateCtx, job.ID, mateShutdownGrace, func() error {
+			return mate.Start(mateCtx, seedJobs...)
+		})
 		if err != nil && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
 			cancel()
+
+			job.Status = web.StatusFailed
 
 			err2 := w.svc.Update(ctx, job)
 			if err2 != nil {
@@ -358,7 +363,40 @@ const (
 	resultStallTimeout = 15 * time.Minute
 	// resultStallCheckInterval is how often the results file is checked for growth.
 	resultStallCheckInterval = 30 * time.Second
+	// mateShutdownGrace is how long a stopped or timed-out job waits for the
+	// scraper to shut down before finishing without it.
+	mateShutdownGrace = 2 * time.Minute
 )
+
+// startWithShutdownGrace runs start and returns its error. Once ctx ends, it
+// waits at most grace for start to return. A browser call can hang
+// without honouring ctx; without this limit the job would stay "working"
+// forever and block every job queued after it. When the grace period runs out,
+// the hung scraper goroutine is abandoned (its browser stays open until the
+// process restarts) and ctx's error is returned, so the job finishes normally
+// with the results already written to its CSV.
+func startWithShutdownGrace(ctx context.Context, jobID string, grace time.Duration, start func() error) error {
+	done := make(chan error, 1)
+
+	go func() {
+		done <- start()
+	}()
+
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+	}
+
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(grace):
+		log.Printf("job %s: scraper did not shut down within %s, finishing job without it", jobID, grace)
+
+		return ctx.Err()
+	}
+}
 
 // watchResultStall polls the job's results file and calls stop once the file
 // has not grown for timeout. The CSV writer flushes after every result, so the

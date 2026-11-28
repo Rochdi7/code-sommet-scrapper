@@ -5,6 +5,9 @@
 vendor
 bin
 webdata/
+# Runtime data (SQLite DB, job CSVs). Tracking it let `git reset --hard` on
+# deploy overwrite the production database with the committed copy.
+/gmapsdata/
 examples/examples-api/map-outputs
 examples/examples-api/**/__pycache__/
 examples/examples-api/**/*.py[cod]
