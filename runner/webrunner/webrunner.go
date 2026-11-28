@@ -308,6 +308,12 @@ func (w *webrunner) scrapeJob(ctx context.Context, job *web.Job) error {
 
 		go exitMonitor.Run(mateCtx)
 
+		// Stop the job once it has gone resultStallTimeout without writing a
+		// new result. The scraper's own inactivity exit does not catch this,
+		// because workers that keep finishing jobs (duplicate places, failed
+		// retries, empty scrolls) count as activity even when nothing new is found.
+		go watchResultStall(mateCtx, job.ID, outpath, resultStallTimeout, cancel)
+
 		err = mate.Start(mateCtx, seedJobs...)
 		if err != nil && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
 			cancel()
@@ -344,6 +350,52 @@ func (w *webrunner) scrapeJob(ctx context.Context, job *web.Job) error {
 	}
 
 	return nil
+}
+
+const (
+	// resultStallTimeout is how long a Google Maps job may run without a single
+	// new result row before it is treated as finished and stopped.
+	resultStallTimeout = 15 * time.Minute
+	// resultStallCheckInterval is how often the results file is checked for growth.
+	resultStallCheckInterval = 30 * time.Second
+)
+
+// watchResultStall polls the job's results file and calls stop once the file
+// has not grown for timeout. The CSV writer flushes after every result, so the
+// file size is an accurate signal of new results. Stopping this way ends the
+// job normally: its results are kept and imported as leads.
+func watchResultStall(ctx context.Context, jobID, path string, timeout time.Duration, stop context.CancelFunc) {
+	ticker := time.NewTicker(resultStallCheckInterval)
+	defer ticker.Stop()
+
+	lastSize := int64(-1)
+	lastGrowth := time.Now()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			info, err := os.Stat(path)
+			if err != nil {
+				continue
+			}
+
+			if info.Size() != lastSize {
+				lastSize = info.Size()
+				lastGrowth = time.Now()
+
+				continue
+			}
+
+			if time.Since(lastGrowth) >= timeout {
+				log.Printf("job %s: no new results for %s, stopping", jobID, timeout)
+				stop()
+
+				return
+			}
+		}
+	}
 }
 
 func (w *webrunner) countCSVResults(jobID string) int {
