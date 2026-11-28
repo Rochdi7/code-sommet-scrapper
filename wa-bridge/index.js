@@ -259,7 +259,8 @@ initializeClient();
 // ---------------------------------------------------------------------------
 const app = express();
 app.use(cors());
-app.use(express.json());
+// A few hundred personalised messages exceed express's 100kb default.
+app.use(express.json({ limit: "10mb" }));
 
 // ---- GET /status ----------------------------------------------------------
 app.get("/status", (_req, res) => {
